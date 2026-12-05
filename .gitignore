@@ -1,0 +1,43 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Dependencies
+node_modules
+.pnp
+.pnp.js
+
+# Build
+dist
+dist-ssr
+*.local
+
+# Environment files (never commit real credentials)
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+Thumbs.db
+
+# Database backups & dumps
+*.backup
+*.dump
+*.bak
+
+# Temporary files & Supabase CLI local state
+tmp/
+temp/
+*.tmp
+supabase/.temp
+supabase/.branches
+supabase/.env
+
+# Keys & certificates
+*.pem
+*.key
