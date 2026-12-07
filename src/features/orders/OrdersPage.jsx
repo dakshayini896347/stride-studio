@@ -32,6 +32,7 @@ export function OrdersPage() {
 
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [orderItems, setOrderItems] = useState([]);
+  const [orderPayments, setOrderPayments] = useState([]);
   const [nextStatus, setNextStatus] = useState('');
   const [updating, setUpdating] = useState(false);
 
@@ -66,11 +67,20 @@ export function OrdersPage() {
   async function openOrderDetail(order) {
     setSelectedOrder(order);
     setNextStatus(order.fulfillment_status);
-    const { data } = await supabase
-      .from('order_items')
-      .select('*')
-      .eq('order_id', order.id);
-    setOrderItems(data || []);
+    setOrderPayments([]);
+    const [itemsRes, paymentsRes] = await Promise.all([
+      supabase.from('order_items').select('*').eq('order_id', order.id),
+      supabase
+        .from('payments')
+        .select(
+          'id, attempt_number, method, gateway, status, amount, currency, refunded_amount, refund_status, gateway_order_id, gateway_payment_id, method_detail, failure_reason, verified_at, failed_at, created_at'
+        )
+        .eq('order_id', order.id)
+        .order('attempt_number', { ascending: false })
+        .order('created_at', { ascending: false }),
+    ]);
+    setOrderItems(itemsRes.data || []);
+    setOrderPayments(paymentsRes.data || []);
   }
 
   async function updateFulfillmentStatus() {
@@ -102,7 +112,7 @@ export function OrdersPage() {
     <div>
       <PageHeader
         title="Orders"
-        subtitle="Manage real order fulfillment separately from payment status. Customer checkout and Razorpay webhooks belong to later phases."
+        subtitle="Manage customer fulfillment alongside verified Razorpay Test Mode & COD payment records."
         breadcrumbs={[{ label: 'Dashboard', to: '/admin' }, { label: 'Orders' }]}
       />
 
@@ -155,6 +165,13 @@ export function OrdersPage() {
               render: (r) => (
                 <div className="space-y-1">
                   <StatusBadge status={r.payment_status} />
+                  {r.refund_status && r.refund_status !== 'none' && (
+                    <p className="text-[11px] font-semibold text-orange-800">
+                      {r.refund_status === 'partial'
+                        ? `Partial refund (${formatINR(r.refunded_amount)})`
+                        : `Full refund (${formatINR(r.refunded_amount)})`}
+                    </p>
+                  )}
                   <p className="text-[11px] uppercase text-ink-muted">{r.payment_method}</p>
                 </div>
               ),
@@ -200,12 +217,32 @@ export function OrdersPage() {
         onClose={() => setSelectedOrder(null)}
         title={`Order ${selectedOrder?.order_number || ''}`}
       >
-        {selectedOrder && (
+            {selectedOrder && (
           <div className="space-y-4 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-surface-border bg-surface-subtle p-3">
-              <div>
+              <div className="space-y-1">
                 <p className="text-xs text-ink-muted">Payment Status (separate from fulfillment)</p>
-                <StatusBadge status={selectedOrder.payment_status} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={selectedOrder.payment_status} />
+                  <span className="text-xs font-semibold uppercase text-ink-muted">
+                    {selectedOrder.payment_method}
+                  </span>
+                  {selectedOrder.refund_status && selectedOrder.refund_status !== 'none' && (
+                    <span className="text-xs font-semibold text-orange-800">
+                      {selectedOrder.refund_status} refund ({formatINR(selectedOrder.refunded_amount)})
+                    </span>
+                  )}
+                </div>
+                {selectedOrder.paid_at && (
+                  <p className="text-[11px] text-ink-muted">
+                    Paid at: {formatDateTime(selectedOrder.paid_at)}
+                  </p>
+                )}
+                {selectedOrder.payment_failure_reason && (
+                  <p className="text-[11px] text-red-700">
+                    Failure note: {selectedOrder.payment_failure_reason}
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <select
@@ -229,6 +266,51 @@ export function OrdersPage() {
                 </button>
               </div>
             </div>
+
+            {orderPayments.length > 0 && (
+              <div>
+                <h3 className="text-xs font-bold uppercase text-ink-muted mb-2">
+                  Payment Gateway Attempts ({orderPayments.length})
+                </h3>
+                <ul className="divide-y divide-surface-border rounded-lg border border-surface-border">
+                  {orderPayments.map((pay) => (
+                    <li key={pay.id} className="space-y-1 px-3 py-2 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-ink">
+                            Attempt #{pay.attempt_number || 1} ({pay.gateway})
+                          </span>
+                          <StatusBadge status={pay.status} />
+                          {pay.method_detail && (
+                            <span className="rounded bg-surface-subtle px-1.5 py-0.5 text-[10px] uppercase text-ink-muted">
+                              {pay.method_detail}
+                            </span>
+                          )}
+                        </div>
+                        <span className="font-semibold tabular-nums text-ink">
+                          {formatINR(pay.amount)}
+                        </span>
+                      </div>
+                      {(pay.gateway_order_id || pay.gateway_payment_id) && (
+                        <p className="font-mono text-[11px] text-ink-muted break-all">
+                          {pay.gateway_order_id ? `Order: ${pay.gateway_order_id}` : ''}
+                          {pay.gateway_order_id && pay.gateway_payment_id ? ' · ' : ''}
+                          {pay.gateway_payment_id ? `Payment: ${pay.gateway_payment_id}` : ''}
+                        </p>
+                      )}
+                      {pay.refund_status && pay.refund_status !== 'none' && (
+                        <p className="text-[11px] font-semibold text-orange-800">
+                          Refund: {pay.refund_status} ({formatINR(pay.refunded_amount)})
+                        </p>
+                      )}
+                      {pay.failure_reason && (
+                        <p className="text-[11px] text-red-700">{pay.failure_reason}</p>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             <div>
               <h3 className="text-xs font-bold uppercase text-ink-muted mb-2">

@@ -1,8 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Lock, Plus, Tag } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CreditCard,
+  Lock,
+  Plus,
+  RefreshCw,
+  Tag,
+} from 'lucide-react';
 import { supabase } from '../../../lib/supabase/client';
 import { normalizeSupabaseError } from '../../../lib/supabase/errors';
+import {
+  checkRazorpayOrderStatus,
+  getCheckoutPaymentFlowState,
+  launchRazorpayOrderCheckout,
+  shouldClearCartAfterOrderSubmission,
+} from '../../../lib/razorpay/paymentHelpers';
 import { useAuth } from '../../auth/AuthContext';
 import { useCart } from '../cart/CartContext';
 import { useStoreConfig } from '../components/StoreConfigContext';
@@ -10,6 +24,12 @@ import { useToast } from '../../../hooks/useToast';
 import { EmptyState, LoadingState } from '../../../components/States';
 import { calculateCartTotals } from '../utils/pricing';
 import { formatINR } from '../../../utils/formatters';
+
+function createIdempotencyKey() {
+  return typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function CheckoutPage() {
   const navigate = useNavigate();
@@ -32,11 +52,10 @@ export function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState('cod');
   const [customerNotes, setCustomerNotes] = useState('');
   const [placingOrder, setPlacingOrder] = useState(false);
-  const [idempotencyKey] = useState(() =>
-    typeof crypto !== 'undefined' && crypto.randomUUID
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
-  );
+  const [pendingOrder, setPendingOrder] = useState(null);
+  const [paymentUiState, setPaymentUiState] = useState('idle');
+  const [paymentMessage, setPaymentMessage] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState(createIdempotencyKey);
 
   const loadCheckoutData = useCallback(async () => {
     if (!user || !supabase) return;
@@ -81,6 +100,12 @@ export function CheckoutPage() {
     loadCheckoutData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (config.razorpay_enabled && !config.cod_enabled) {
+      setPaymentMethod('razorpay');
+    }
+  }, [config.razorpay_enabled, config.cod_enabled]);
 
   const validateCoupon = useCallback(
     async (codeToCheck) => {
@@ -161,24 +186,123 @@ export function CheckoutPage() {
   } else if (!totals.taxReady) {
     blockingReasons.push('One or more items lack an active verified GST tax classification.');
   }
-  if (paymentMethod === 'razorpay') {
-    blockingReasons.push('Razorpay online payment gateway integration is scheduled for Phase 3.');
-  } else if (!config.cod_enabled) {
-    blockingReasons.push('Cash on Delivery (COD) is currently disabled in Store Settings.');
-  } else if (config.shipping_configured && totals.matchingRate && !totals.matchingRate.cod_supported) {
-    blockingReasons.push('Cash on Delivery is not supported for the selected delivery zone.');
+  const paymentFlow = getCheckoutPaymentFlowState({
+    paymentMethod,
+    config,
+    matchingRate: totals.matchingRate,
+  });
+  if (!paymentFlow.supported && paymentFlow.reason) {
+    blockingReasons.push(paymentFlow.reason);
   }
   if (items.some((i) => i.unavailable)) {
     blockingReasons.push('One or more items in your bag are out of stock.');
   }
 
+  const codFeeAmount =
+    paymentMethod === 'cod' && totals.matchingRate?.cod_fee
+      ? Number(totals.matchingRate.cod_fee)
+      : 0;
+  const displayOrderTotal = Math.round((totals.estimatedTotal + codFeeAmount) * 100) / 100;
+
   const canPlaceOrder = Boolean(selectedAddress && blockingReasons.length === 0);
+
+  async function startRazorpayCheckoutForOrder(orderData, forceNewAttempt = false) {
+    if (!supabase || !orderData?.order_id) return;
+    await launchRazorpayOrderCheckout({
+      supabase,
+      orderId: orderData.order_id,
+      forceNewAttempt,
+      onInitializing: () => {
+        setPlacingOrder(true);
+        setPaymentUiState('initializing');
+        setPaymentMessage('Initializing secure Razorpay Test Mode session...');
+      },
+      onOpening: () => {
+        setPlacingOrder(false);
+        setPaymentUiState('awaiting_payment');
+        setPaymentMessage('');
+      },
+      onVerifying: () => {
+        setPlacingOrder(true);
+        setPaymentUiState('verifying');
+        setPaymentMessage('Verifying Razorpay payment signature and confirmation...');
+      },
+      onCaptured: () => {
+        setPlacingOrder(false);
+        setPaymentUiState('captured');
+        if (
+          shouldClearCartAfterOrderSubmission({
+            paymentMethod: 'razorpay',
+            paymentStatus: 'captured',
+            verificationOk: true,
+          })
+        ) {
+          clearCart();
+        }
+        showToast(`Payment confirmed! Order ${orderData.order_number} placed.`, 'success');
+        navigate(`/account/orders/${orderData.order_number}`, { replace: true });
+      },
+      onPending: (msg) => {
+        setPlacingOrder(false);
+        setPaymentUiState('pending_confirmation');
+        setPaymentMessage(msg);
+      },
+      onFailed: (msg) => {
+        setPlacingOrder(false);
+        setPaymentUiState('failed');
+        setPaymentMessage(msg);
+        showToast(msg, 'error');
+      },
+      onExpiredOrCancelled: (msg) => {
+        setPlacingOrder(false);
+        setPendingOrder(null);
+        setPaymentUiState('failed');
+        setPaymentMessage(msg);
+        setIdempotencyKey(createIdempotencyKey());
+        showToast(msg, 'error');
+      },
+    });
+  }
+
+  async function handleCheckPendingStatus() {
+    if (!supabase || !pendingOrder?.order_id) return;
+    setPlacingOrder(true);
+    try {
+      const res = await checkRazorpayOrderStatus({ supabase, orderId: pendingOrder.order_id });
+      if (res?.payment_status === 'captured') {
+        clearCart();
+        setPaymentUiState('captured');
+        showToast(`Order ${pendingOrder.order_number} payment confirmed.`, 'success');
+        navigate(`/account/orders/${pendingOrder.order_number}`, { replace: true });
+      } else if (res?.fulfillment_status === 'cancelled') {
+        setPendingOrder(null);
+        setIdempotencyKey(createIdempotencyKey());
+        setPaymentUiState('failed');
+        setPaymentMessage('This unpaid order has expired and stock was released. Please place a new order.');
+      } else {
+        setPaymentUiState(res?.payment_status === 'failed' ? 'failed' : 'pending_confirmation');
+        setPaymentMessage(
+          `Order ${pendingOrder.order_number} is currently ${String(res?.payment_status || 'pending').replace(/_/g, ' ')}.`
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to check payment status.', 'error');
+    } finally {
+      setPlacingOrder(false);
+    }
+  }
 
   async function handlePlaceOrder(e) {
     e.preventDefault();
     if (!canPlaceOrder || !supabase) return;
 
+    if (pendingOrder && paymentMethod === 'razorpay') {
+      await startRazorpayCheckoutForOrder(pendingOrder, paymentUiState === 'failed');
+      return;
+    }
+
     setPlacingOrder(true);
+    setPaymentMessage('');
     try {
       const payloadItems = items.map((i) => ({
         variant_id: i.variantId,
@@ -194,13 +318,44 @@ export function CheckoutPage() {
       });
       if (error) throw error;
 
-      clearCart();
-      showToast(`Order ${data.order_number} placed successfully.`, 'success');
-      navigate(`/account/orders/${data.order_number}`, { replace: true });
+      if (paymentMethod === 'cod') {
+        if (
+          shouldClearCartAfterOrderSubmission({
+            paymentMethod: 'cod',
+            paymentStatus: data.payment_status,
+          })
+        ) {
+          clearCart();
+        }
+        showToast(`Order ${data.order_number} placed successfully.`, 'success');
+        navigate(`/account/orders/${data.order_number}`, { replace: true });
+        return;
+      }
+
+      if (data.fulfillment_status === 'cancelled') {
+        setPendingOrder(null);
+        setIdempotencyKey(createIdempotencyKey());
+        setPaymentUiState('failed');
+        setPaymentMessage('Previous checkout session expired. Please submit again to create a new order.');
+        setPlacingOrder(false);
+        return;
+      }
+
+      if (data.payment_status === 'captured') {
+        clearCart();
+        showToast(`Order ${data.order_number} confirmed.`, 'success');
+        navigate(`/account/orders/${data.order_number}`, { replace: true });
+        return;
+      }
+
+      setPendingOrder(data);
+      await startRazorpayCheckoutForOrder(data, false);
     } catch (err) {
-      showToast(normalizeSupabaseError(err, 'Order placement failed.'), 'error');
-    } finally {
       setPlacingOrder(false);
+      setPaymentUiState('failed');
+      const msg = normalizeSupabaseError(err, 'Order placement failed.');
+      setPaymentMessage(msg);
+      showToast(msg, 'error');
     }
   }
 
@@ -382,9 +537,11 @@ export function CheckoutPage() {
                 }`}
               >
                 <div>
-                  <p className="font-bold text-ink">Razorpay Online Payment (UPI / Cards / Net Banking)</p>
+                  <p className="font-bold text-ink">Razorpay Online Payment — Test Mode (UPI / Cards / Net Banking)</p>
                   <p className="mt-0.5 text-ink-muted">
-                    Scheduled for Phase 3. Online payment gateway integration is excluded in Phase 2.
+                    {config.razorpay_enabled
+                      ? 'Pay securely in Razorpay Test Mode with zero COD fee. Totals are verified server-side.'
+                      : 'Currently disabled in Store Settings.'}
                   </p>
                 </div>
                 <input
@@ -474,8 +631,46 @@ export function CheckoutPage() {
 
             <div className="flex justify-between border-t border-surface-border pt-3 text-base font-bold text-ink">
               <span>Order Total</span>
-              <span className="tabular-nums">{formatINR(totals.estimatedTotal)}</span>
+              <span className="tabular-nums">{formatINR(displayOrderTotal)}</span>
             </div>
+
+            {codFeeAmount > 0 && (
+              <p className="text-[11px] text-ink-muted">
+                Includes {formatINR(codFeeAmount)} Cash on Delivery handling fee (not charged on Razorpay).
+              </p>
+            )}
+
+            {paymentMessage && (
+              <div
+                role="status"
+                className={`rounded-lg border p-3 text-xs space-y-2 ${
+                  paymentUiState === 'failed'
+                    ? 'border-red-300 bg-red-50 text-red-900'
+                    : 'border-amber-300 bg-amber-50 text-amber-950'
+                }`}
+              >
+                <p className="font-medium">{paymentMessage}</p>
+                {pendingOrder && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={placingOrder}
+                      onClick={handleCheckPendingStatus}
+                      className="inline-flex items-center gap-1 rounded border border-surface-border bg-white px-2.5 py-1 text-[11px] font-bold uppercase text-ink hover:bg-surface-subtle"
+                    >
+                      <RefreshCw className={`h-3 w-3 ${placingOrder ? 'animate-spin' : ''}`} />
+                      Check Status
+                    </button>
+                    <Link
+                      to={`/account/orders/${pendingOrder.order_number}`}
+                      className="inline-flex items-center rounded border border-surface-border bg-white px-2.5 py-1 text-[11px] font-bold uppercase text-ink hover:bg-surface-subtle"
+                    >
+                      View Order {pendingOrder.order_number}
+                    </Link>
+                  </div>
+                )}
+              </div>
+            )}
 
             <button
               type="submit"
@@ -483,12 +678,32 @@ export function CheckoutPage() {
               className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-orange px-5 py-3.5 text-xs font-bold uppercase tracking-wider text-ink hover:bg-brand-orange-hover disabled:opacity-40"
             >
               {placingOrder ? (
-                <span>Creating Order...</span>
+                <span>
+                  {paymentUiState === 'verifying'
+                    ? 'Verifying Payment...'
+                    : 'Preparing Checkout...'}
+                </span>
               ) : canPlaceOrder ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Place Order (COD)</span>
-                </>
+                pendingOrder && paymentMethod === 'razorpay' ? (
+                  <>
+                    <CreditCard className="h-4 w-4" />
+                    <span>
+                      {paymentUiState === 'failed'
+                        ? `Retry Razorpay Payment (${pendingOrder.order_number})`
+                        : `Resume Razorpay Payment (${pendingOrder.order_number})`}
+                    </span>
+                  </>
+                ) : paymentMethod === 'razorpay' ? (
+                  <>
+                    <CreditCard className="h-4 w-4" />
+                    <span>Place Order &amp; Pay (Razorpay Test Mode)</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>Place Order (COD)</span>
+                  </>
+                )
               ) : (
                 <>
                   <Lock className="h-4 w-4" />

@@ -10,7 +10,9 @@ export function StatusBadge({ status, label }) {
     cls = 'bg-brand-orange-soft text-brand-orange-text border-orange-200';
   } else if (['archived', 'inactive', 'rejected', 'cancelled', 'failed', 'void', 'critical', 'out_of_stock'].includes(normalized)) {
     cls = 'bg-red-50 text-red-800 border-red-200';
-  } else if (['warning', 'low_stock', 'return_requested', 'refunded'].includes(normalized)) {
+  } else if (['warning', 'low_stock', 'return_requested', 'refunded', 'partial'].includes(normalized)) {
+    cls = 'bg-orange-50 text-orange-800 border-orange-200';
+  } else if (normalized === 'full') {
     cls = 'bg-orange-50 text-orange-800 border-orange-200';
   }
 

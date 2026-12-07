@@ -13,6 +13,7 @@ const FALLBACK_CONFIG = {
   tax_configured: false,
   shipping_configured: false,
   cod_enabled: false,
+  razorpay_enabled: false,
   registered_state: null,
   shipping_rates: [],
 };

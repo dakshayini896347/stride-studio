@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, FileText, Truck } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, CreditCard, FileText, RefreshCw, Truck } from 'lucide-react';
 import { supabase } from '../../../lib/supabase/client';
 import { normalizeSupabaseError } from '../../../lib/supabase/errors';
+import {
+  checkRazorpayOrderStatus,
+  launchRazorpayOrderCheckout,
+} from '../../../lib/razorpay/paymentHelpers';
 import { useAuth } from '../../auth/AuthContext';
+import { useCart } from '../cart/CartContext';
+import { useToast } from '../../../hooks/useToast';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/States';
 import { StatusBadge } from '../../../components/StatusBadge';
 import { formatDateTime, formatINR } from '../../../utils/formatters';
@@ -11,12 +17,16 @@ import { formatDateTime, formatINR } from '../../../utils/formatters';
 export function CustomerOrderDetailPage() {
   const { orderNumber } = useParams();
   const { user } = useAuth();
+  const { clearCart } = useCart();
+  const { showToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [order, setOrder] = useState(null);
   const [items, setItems] = useState([]);
   const [shipments, setShipments] = useState([]);
   const [invoice, setInvoice] = useState(null);
+  const [paymentActionBusy, setPaymentActionBusy] = useState(false);
+  const [paymentBanner, setPaymentBanner] = useState(null);
 
   const loadOrder = useCallback(async () => {
     if (!user || !supabase || !orderNumber) return;
@@ -90,6 +100,78 @@ export function CustomerOrderDetailPage() {
   }
 
   const addr = order.shipping_address_snapshot || {};
+  const canRetryRazorpay =
+    order.payment_method === 'razorpay' &&
+    order.fulfillment_status === 'pending' &&
+    ['pending', 'failed'].includes(order.payment_status);
+
+  async function handleCheckRazorpayStatus() {
+    if (!supabase || !order || paymentActionBusy) return;
+    setPaymentActionBusy(true);
+    try {
+      const res = await checkRazorpayOrderStatus({ supabase, orderId: order.id });
+      if (res?.payment_status === 'captured') {
+        clearCart();
+        setPaymentBanner({
+          tone: 'success',
+          text: 'Payment confirmed! Your Razorpay Test Mode payment has been captured.',
+        });
+        showToast('Payment confirmed successfully.', 'success');
+      } else {
+        setPaymentBanner({
+          tone: 'pending',
+          text: `Current payment status: ${String(res?.payment_status || order.payment_status).replace(/_/g, ' ')}.`,
+        });
+      }
+      await loadOrder();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to check payment status.', 'error');
+    } finally {
+      setPaymentActionBusy(false);
+    }
+  }
+
+  async function handleRetryRazorpayPayment() {
+    if (!supabase || !order || paymentActionBusy) return;
+    await launchRazorpayOrderCheckout({
+      supabase,
+      orderId: order.id,
+      forceNewAttempt: order.payment_status === 'failed',
+      onInitializing: () => setPaymentActionBusy(true),
+      onOpening: () => setPaymentActionBusy(false),
+      onVerifying: () => {
+        setPaymentActionBusy(true);
+        setPaymentBanner({ tone: 'pending', text: 'Verifying Razorpay payment signature...' });
+      },
+      onCaptured: async () => {
+        setPaymentActionBusy(false);
+        clearCart();
+        setPaymentBanner({
+          tone: 'success',
+          text: 'Razorpay Test Mode payment captured successfully!',
+        });
+        showToast(`Payment confirmed for ${order.order_number}.`, 'success');
+        await loadOrder();
+      },
+      onPending: async (msg) => {
+        setPaymentActionBusy(false);
+        setPaymentBanner({ tone: 'pending', text: msg });
+        await loadOrder();
+      },
+      onFailed: async (msg) => {
+        setPaymentActionBusy(false);
+        setPaymentBanner({ tone: 'failed', text: msg });
+        showToast(msg, 'error');
+        await loadOrder();
+      },
+      onExpiredOrCancelled: async (msg) => {
+        setPaymentActionBusy(false);
+        setPaymentBanner({ tone: 'failed', text: msg });
+        showToast(msg, 'error');
+        await loadOrder();
+      },
+    });
+  }
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 space-y-6">
@@ -102,7 +184,10 @@ export function CustomerOrderDetailPage() {
             <h1 className="font-display text-3xl font-extrabold uppercase text-ink">
               Order {order.order_number}
             </h1>
-            <p className="mt-1 text-xs text-ink-muted">Placed on {formatDateTime(order.placed_at)}</p>
+            <p className="mt-1 text-xs text-ink-muted">
+              Placed on {formatDateTime(order.placed_at)} · Payment method:{' '}
+              <span className="font-semibold uppercase text-ink">{order.payment_method}</span>
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge status={order.fulfillment_status} />
@@ -110,6 +195,69 @@ export function CustomerOrderDetailPage() {
           </div>
         </div>
       </div>
+
+      {paymentBanner && (
+        <div
+          role="status"
+          className={`rounded-xl border p-4 text-xs ${
+            paymentBanner.tone === 'success'
+              ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+              : paymentBanner.tone === 'failed'
+              ? 'border-red-300 bg-red-50 text-red-900'
+              : 'border-amber-300 bg-amber-50 text-amber-900'
+          }`}
+        >
+          {paymentBanner.text}
+        </div>
+      )}
+
+      {order.payment_status === 'captured' && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-900">
+          <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+          <span>
+            Payment verified via Razorpay
+            {order.refund_status && order.refund_status !== 'none'
+              ? ` · ${order.refund_status === 'partial' ? 'Partial' : 'Full'} refund recorded (${formatINR(order.refunded_amount)})`
+              : '.'}
+          </span>
+        </div>
+      )}
+
+      {canRetryRazorpay && (
+        <div className="flex flex-col gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="font-bold text-sm">
+              {order.payment_status === 'failed'
+                ? 'Online payment failed or did not complete'
+                : 'Awaiting Razorpay payment confirmation'}
+            </p>
+            <p className="mt-0.5">
+              {order.payment_failure_reason ||
+                'Complete your Razorpay Test Mode payment or refresh if you already approved UPI/Net Banking.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={paymentActionBusy}
+              onClick={handleCheckRazorpayStatus}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-2 font-bold uppercase text-ink hover:bg-amber-100 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${paymentActionBusy ? 'animate-spin' : ''}`} />
+              Check Status
+            </button>
+            <button
+              type="button"
+              disabled={paymentActionBusy}
+              onClick={handleRetryRazorpayPayment}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-brand-orange px-4 py-2 font-bold uppercase text-ink hover:bg-brand-orange-hover disabled:opacity-50"
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              {order.payment_status === 'failed' ? 'Retry Payment' : 'Pay Now'}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
         <div className="rounded-xl border border-surface-border bg-surface p-5 text-xs space-y-1.5">

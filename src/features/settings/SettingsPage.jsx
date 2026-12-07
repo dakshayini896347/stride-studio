@@ -30,6 +30,7 @@ export function SettingsPage() {
     tax_configured: false,
     shipping_configured: false,
     cod_enabled: false,
+    razorpay_enabled: false,
   });
 
   const [profileForm, setProfileForm] = useState({
@@ -63,6 +64,7 @@ export function SettingsPage() {
           tax_configured: Boolean(data.tax_configured),
           shipping_configured: Boolean(data.shipping_configured),
           cod_enabled: Boolean(data.cod_enabled),
+          razorpay_enabled: Boolean(data.razorpay_enabled),
         });
       }
       setProfileForm({
@@ -106,6 +108,7 @@ export function SettingsPage() {
         tax_configured: storeForm.tax_configured,
         shipping_configured: storeForm.shipping_configured,
         cod_enabled: storeForm.cod_enabled,
+        razorpay_enabled: storeForm.razorpay_enabled,
         updated_by: profile?.id || null,
       };
       const { error: uErr } = await supabase.from('store_settings').update(payload).eq('id', 1);
@@ -235,6 +238,10 @@ export function SettingsPage() {
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
               <input type="checkbox" checked={storeForm.cod_enabled} onChange={(e) => setStoreForm((f) => ({ ...f, cod_enabled: e.target.checked }))} />
               COD enabled
+            </label>
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+              <input type="checkbox" checked={storeForm.razorpay_enabled} onChange={(e) => setStoreForm((f) => ({ ...f, razorpay_enabled: e.target.checked }))} />
+              Razorpay online payments enabled (Test Mode)
             </label>
           </div>
 
