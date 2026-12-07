@@ -216,12 +216,9 @@ FROM sub_defs s
 JOIN parents p ON p.slug = s.parent_slug
 ON CONFLICT (slug) DO NOTHING;
 
--- Non-destructive performance indexes for scoped storefront queries
+-- Non-destructive performance index for scoped category queries
 CREATE INDEX IF NOT EXISTS idx_categories_parent_active
   ON public.categories (parent_id, is_active, sort_order);
-
-CREATE INDEX IF NOT EXISTS idx_products_status_created_at
-  ON public.products (status, created_at DESC);
 
 COMMIT;
 
