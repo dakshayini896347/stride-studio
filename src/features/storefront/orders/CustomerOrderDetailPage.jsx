@@ -1,14 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, CreditCard, FileText, RefreshCw, Truck } from 'lucide-react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  CreditCard,
+  Download,
+  FileText,
+  RefreshCw,
+  Truck,
+} from 'lucide-react';
 import { supabase } from '../../../lib/supabase/client';
 import { normalizeSupabaseError } from '../../../lib/supabase/errors';
 import {
   checkRazorpayOrderStatus,
   launchRazorpayOrderCheckout,
 } from '../../../lib/razorpay/paymentHelpers';
+import {
+  COLLEGE_DEMO_TAX_NOTICE,
+  downloadOrderSummaryDocument,
+  isDemoTaxOrder,
+} from '../../../utils/orderDocument';
 import { useAuth } from '../../auth/AuthContext';
 import { useCart } from '../cart/CartContext';
+import { useStoreConfig } from '../components/StoreConfigContext';
 import { useToast } from '../../../hooks/useToast';
 import { EmptyState, ErrorState, LoadingState } from '../../../components/States';
 import { StatusBadge } from '../../../components/StatusBadge';
@@ -18,6 +32,7 @@ export function CustomerOrderDetailPage() {
   const { orderNumber } = useParams();
   const { user } = useAuth();
   const { clearCart } = useCart();
+  const { config } = useStoreConfig();
   const { showToast } = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -196,6 +211,19 @@ export function CustomerOrderDetailPage() {
         </div>
       </div>
 
+      {isDemoTaxOrder(order) && (
+        <div
+          role="status"
+          className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 space-y-1"
+        >
+          <p className="font-bold text-sm uppercase tracking-wide">{COLLEGE_DEMO_TAX_NOTICE}</p>
+          <p>
+            This order was created under College Demo Tax Mode with 0% tax. No GSTIN or GST tax
+            invoice is issued.
+          </p>
+        </div>
+      )}
+
       {paymentBanner && (
         <div
           role="status"
@@ -313,16 +341,40 @@ export function CustomerOrderDetailPage() {
             <span className="tabular-nums">{formatINR(order.shipping_amount)}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-ink-muted">GST / Tax</span>
+            <span className="text-ink-muted">
+              {isDemoTaxOrder(order) ? 'Tax (College Demo 0%)' : 'GST / Tax'}
+            </span>
             <span className="tabular-nums">{formatINR(order.tax_amount)}</span>
           </div>
           <div className="flex justify-between border-t border-surface-border pt-2 font-bold text-sm text-ink">
             <span>Total</span>
             <span className="tabular-nums">{formatINR(order.total_amount)}</span>
           </div>
-          <p className="pt-1 text-ink-muted">
-            {invoice ? `Invoice #${invoice.invoice_number} (${invoice.status})` : 'Invoice not issued yet.'}
-          </p>
+          {isDemoTaxOrder(order) ? (
+            <div className="space-y-2 pt-1">
+              <p className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold uppercase text-amber-950">
+                {COLLEGE_DEMO_TAX_NOTICE}
+              </p>
+              <button
+                type="button"
+                onClick={() =>
+                  downloadOrderSummaryDocument({
+                    order,
+                    items,
+                    storeName: config?.store_name || 'STRIDE STUDIO',
+                  })
+                }
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-surface-border bg-surface-subtle px-3 py-2 font-bold uppercase text-ink hover:bg-surface-border/40"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Demo Order Summary
+              </button>
+            </div>
+          ) : (
+            <p className="pt-1 text-ink-muted">
+              {invoice ? `Invoice #${invoice.invoice_number} (${invoice.status})` : 'Invoice not issued yet.'}
+            </p>
+          )}
         </div>
       </div>
 

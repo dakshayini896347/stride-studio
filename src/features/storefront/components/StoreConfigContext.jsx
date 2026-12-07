@@ -11,6 +11,7 @@ const FALLBACK_CONFIG = {
   currency: 'INR',
   announcement_text: null,
   tax_configured: false,
+  demo_tax_mode: false,
   shipping_configured: false,
   cod_enabled: false,
   razorpay_enabled: false,

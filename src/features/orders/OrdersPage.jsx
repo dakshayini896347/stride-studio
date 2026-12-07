@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Eye } from 'lucide-react';
+import { Download, Eye } from 'lucide-react';
 import { supabase } from '../../lib/supabase/client';
 import { normalizeSupabaseError } from '../../lib/supabase/errors';
 import { useToast } from '../../hooks/useToast';
@@ -8,6 +8,11 @@ import { DataTable } from '../../components/DataTable';
 import { Modal } from '../../components/Modal';
 import { EmptyState, ErrorState, LoadingState } from '../../components/States';
 import { StatusBadge } from '../../components/StatusBadge';
+import {
+  COLLEGE_DEMO_TAX_NOTICE,
+  downloadOrderSummaryDocument,
+  isDemoTaxOrder,
+} from '../../utils/orderDocument';
 import { formatDateTime, formatINR } from '../../utils/formatters';
 import { recordAdminActivity } from '../../utils/activityLogger';
 
@@ -184,7 +189,16 @@ export function OrdersPage() {
             {
               key: 'total',
               label: 'Total',
-              render: (r) => <span className="font-semibold tabular-nums">{formatINR(r.total_amount)}</span>,
+              render: (r) => (
+                <div>
+                  <span className="font-semibold tabular-nums">{formatINR(r.total_amount)}</span>
+                  {isDemoTaxOrder(r) && (
+                    <p className="text-[10px] font-bold uppercase text-amber-800">
+                      College Demo (0% Tax)
+                    </p>
+                  )}
+                </div>
+              ),
             },
             {
               key: 'actions',
@@ -219,6 +233,31 @@ export function OrdersPage() {
       >
             {selectedOrder && (
           <div className="space-y-4 text-sm">
+            {isDemoTaxOrder(selectedOrder) && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                <div>
+                  <p className="font-bold uppercase tracking-wide">{COLLEGE_DEMO_TAX_NOTICE}</p>
+                  <p className="mt-0.5">
+                    0% College Demo tax applied ({formatINR(selectedOrder.tax_amount)}). No GST
+                    invoice issued.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadOrderSummaryDocument({
+                      order: selectedOrder,
+                      items: orderItems,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 rounded border border-amber-400 bg-white px-2.5 py-1.5 text-[11px] font-bold uppercase text-ink hover:bg-amber-100"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Demo Summary
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-surface-border bg-surface-subtle p-3">
               <div className="space-y-1">
                 <p className="text-xs text-ink-muted">Payment Status (separate from fulfillment)</p>

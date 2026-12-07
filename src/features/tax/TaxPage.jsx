@@ -183,19 +183,36 @@ export function TaxPage() {
         }
       />
 
-      {taxIncomplete && (
+      {settings?.demo_tax_mode ? (
         <div
-          role="alert"
+          role="status"
           className="mb-6 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
         >
           <AlertTriangle className="h-5 w-5 shrink-0 text-amber-700 mt-0.5" />
           <div>
-            <p className="font-bold">Tax configuration incomplete</p>
+            <p className="font-bold uppercase tracking-wide">COLLEGE DEMO — NOT A GST TAX INVOICE</p>
             <p className="mt-1 text-xs text-amber-900">
-              Seller legal identity, GSTIN, state code, and accountant-verified HSN/GST rates must be configured in Store Settings before GST invoices can be issued.
+              College Demo Tax Mode is active in Store Settings (0% tax applied at checkout without
+              GSTIN or verified tax rates). Live GST tax invoices remain disabled until demo mode
+              is turned off and verified GSTIN, seller legal identity, and GST rates are configured.
             </p>
           </div>
         </div>
+      ) : (
+        taxIncomplete && (
+          <div
+            role="alert"
+            className="mb-6 flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+          >
+            <AlertTriangle className="h-5 w-5 shrink-0 text-amber-700 mt-0.5" />
+            <div>
+              <p className="font-bold">Tax configuration incomplete</p>
+              <p className="mt-1 text-xs text-amber-900">
+                Seller legal identity, GSTIN, state code, and accountant-verified HSN/GST rates must be configured in Store Settings before GST invoices can be issued.
+              </p>
+            </div>
+          </div>
+        )
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 mb-6">
@@ -222,8 +239,14 @@ export function TaxPage() {
               <dt className="text-ink-muted">Tax Status</dt>
               <dd className="mt-0.5">
                 <StatusBadge
-                  status={settings?.tax_configured ? 'verified' : 'warning'}
-                  label={settings?.tax_configured ? 'Verified' : 'Incomplete'}
+                  status={settings?.tax_configured && !settings?.demo_tax_mode ? 'verified' : 'warning'}
+                  label={
+                    settings?.demo_tax_mode
+                      ? 'College Demo (0% Tax)'
+                      : settings?.tax_configured
+                      ? 'Verified'
+                      : 'Incomplete'
+                  }
                 />
               </dd>
             </div>

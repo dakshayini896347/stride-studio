@@ -375,7 +375,9 @@ export function ProductDetailPage() {
               )}
             </div>
             <p className="mt-1.5 text-[11px] text-ink-muted">
-              {config.tax_configured
+              {config.demo_tax_mode
+                ? 'College Demo Tax Mode (0% tax applied — not a GST tax invoice).'
+                : config.tax_configured
                 ? 'GST calculated at checkout per verified tax rules.'
                 : 'Final GST/tax calculation pending store configuration.'}
             </p>

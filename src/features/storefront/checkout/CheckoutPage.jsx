@@ -23,6 +23,7 @@ import { useStoreConfig } from '../components/StoreConfigContext';
 import { useToast } from '../../../hooks/useToast';
 import { EmptyState, LoadingState } from '../../../components/States';
 import { calculateCartTotals } from '../utils/pricing';
+import { COLLEGE_DEMO_TAX_NOTICE } from '../../../utils/orderDocument';
 import { formatINR } from '../../../utils/formatters';
 
 function createIdempotencyKey() {
@@ -177,14 +178,17 @@ export function CheckoutPage() {
     );
   }
 
+  const isDemoTaxActive = Boolean(config.demo_tax_mode);
   const blockingReasons = [];
   if (!config.shipping_configured) {
     blockingReasons.push('Shipping zones and delivery rates are not configured yet in Store Settings.');
   }
-  if (!config.tax_configured) {
-    blockingReasons.push('Verified GST/tax configuration is incomplete in Store Settings.');
-  } else if (!totals.taxReady) {
-    blockingReasons.push('One or more items lack an active verified GST tax classification.');
+  if (!isDemoTaxActive) {
+    if (!config.tax_configured) {
+      blockingReasons.push('Verified GST/tax configuration is incomplete in Store Settings.');
+    } else if (!totals.taxReady) {
+      blockingReasons.push('One or more items lack an active verified GST tax classification.');
+    }
   }
   const paymentFlow = getCheckoutPaymentFlowState({
     paymentMethod,
@@ -369,6 +373,19 @@ export function CheckoutPage() {
           Signed in as {profile?.full_name || profile?.email} · Authoritative prices and stock verified on server
         </p>
       </div>
+
+      {isDemoTaxActive && (
+        <div
+          role="status"
+          className="mb-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950 space-y-1"
+        >
+          <p className="font-bold text-sm uppercase tracking-wide">{COLLEGE_DEMO_TAX_NOTICE}</p>
+          <p>
+            College Demo Tax Mode is enabled by the store administrator. 0% tax is applied without
+            GSTIN or GST tax invoicing; real commercial launches require verified GST setup.
+          </p>
+        </div>
+      )}
 
       {blockingReasons.length > 0 && (
         <div
@@ -616,18 +633,30 @@ export function CheckoutPage() {
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-ink-muted">GST / Tax</dt>
-                <dd className="tabular-nums">
-                  {totals.taxReady
-                    ? `${formatINR(totals.taxAmount)}${
-                        totals.igstAmount > 0
-                          ? ` (IGST ${formatINR(totals.igstAmount)})`
-                          : ` (CGST ${formatINR(totals.cgstAmount)} + SGST ${formatINR(totals.sgstAmount)})`
-                      }`
-                    : 'Pending store tax setup'}
+                <dt className="text-ink-muted">
+                  {isDemoTaxActive ? 'Tax (College Demo 0%)' : 'GST / Tax'}
+                </dt>
+                <dd className="tabular-nums text-right">
+                  {isDemoTaxActive ? (
+                    <span>{formatINR(0)} (0% — College Demo)</span>
+                  ) : totals.taxReady ? (
+                    `${formatINR(totals.taxAmount)}${
+                      totals.igstAmount > 0
+                        ? ` (IGST ${formatINR(totals.igstAmount)})`
+                        : ` (CGST ${formatINR(totals.cgstAmount)} + SGST ${formatINR(totals.sgstAmount)})`
+                    }`
+                  ) : (
+                    'Pending store tax setup'
+                  )}
                 </dd>
               </div>
             </dl>
+
+            {isDemoTaxActive && (
+              <p className="rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold uppercase tracking-wide text-amber-950 text-center">
+                {COLLEGE_DEMO_TAX_NOTICE}
+              </p>
+            )}
 
             <div className="flex justify-between border-t border-surface-border pt-3 text-base font-bold text-ink">
               <span>Order Total</span>

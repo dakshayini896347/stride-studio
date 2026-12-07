@@ -70,7 +70,7 @@ export function DashboardPage() {
           .select('id, total_amount, payment_status, fulfillment_status'),
         supabase
           .from('store_settings')
-          .select('tax_configured, shipping_configured')
+          .select('*')
           .eq('id', 1)
           .maybeSingle(),
         supabase
@@ -117,6 +117,7 @@ export function DashboardPage() {
         totalOrders: orderRows.length,
         capturedRevenue: validRevenue,
         taxConfigured: Boolean(settingsRes.data?.tax_configured),
+        demoTaxMode: Boolean(settingsRes.data?.demo_tax_mode),
         shippingConfigured: Boolean(settingsRes.data?.shipping_configured),
       });
 
@@ -157,9 +158,15 @@ export function DashboardPage() {
             <div className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
               <ReceiptIndianRupee className="h-4 w-4 shrink-0 text-amber-700 mt-0.5" />
               <div>
-                <p className="font-semibold">Tax configuration incomplete</p>
+                <p className="font-semibold">
+                  {metrics.demoTaxMode
+                    ? 'College Demo Tax Mode Active (0% Tax)'
+                    : 'Tax configuration incomplete'}
+                </p>
                 <p className="mt-0.5 text-amber-900">
-                  GSTIN, seller legal identity, and verified GST rates are required before issuing live invoices.{' '}
+                  {metrics.demoTaxMode
+                    ? 'COLLEGE DEMO — NOT A GST TAX INVOICE. Disable demo mode and configure GSTIN/GST rates before commercial launch. '
+                    : 'GSTIN, seller legal identity, and verified GST rates are required before issuing live invoices. '}
                   <Link to="/admin/tax" className="font-semibold underline">
                     Review Tax Setup
                   </Link>

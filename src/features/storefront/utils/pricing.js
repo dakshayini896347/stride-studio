@@ -59,8 +59,13 @@ export function calculateCartTotals({
   let sgstAmount = 0;
   let igstAmount = 0;
   let taxReady = false;
+  const demoTaxMode = Boolean(storeConfig?.demo_tax_mode);
 
-  if (storeConfig?.tax_configured) {
+  if (demoTaxMode) {
+    // College Demo Tax Mode applies 0% tax without requiring GSTIN or verified tax rates.
+    taxReady = items.length > 0;
+    taxAmount = 0;
+  } else if (storeConfig?.tax_configured) {
     let allItemsHaveVerifiedRate = items.length > 0;
     let totalTax = 0;
     const isIntra =
@@ -107,6 +112,7 @@ export function calculateCartTotals({
     couponDiscount: Math.round(appliedDiscount * 100) / 100,
     shippingAmount,
     matchingRate,
+    demoTaxMode,
     taxReady,
     taxAmount,
     cgstAmount: Math.round(cgstAmount * 100) / 100,

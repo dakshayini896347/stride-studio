@@ -28,6 +28,7 @@ export function SettingsPage() {
     registered_state_code: '',
     invoice_prefix: '',
     tax_configured: false,
+    demo_tax_mode: false,
     shipping_configured: false,
     cod_enabled: false,
     razorpay_enabled: false,
@@ -62,6 +63,7 @@ export function SettingsPage() {
           registered_state_code: data.registered_state_code || '',
           invoice_prefix: data.invoice_prefix || '',
           tax_configured: Boolean(data.tax_configured),
+          demo_tax_mode: Boolean(data.demo_tax_mode),
           shipping_configured: Boolean(data.shipping_configured),
           cod_enabled: Boolean(data.cod_enabled),
           razorpay_enabled: Boolean(data.razorpay_enabled),
@@ -84,6 +86,12 @@ export function SettingsPage() {
 
   async function saveStoreSettings(e) {
     e.preventDefault();
+    if (storeForm.demo_tax_mode && storeForm.tax_configured) {
+      return showToast(
+        'Disable College Demo Tax Mode before marking verified GST configuration complete.',
+        'error'
+      );
+    }
     if (storeForm.tax_configured && (!storeForm.gstin.trim() || !storeForm.legal_entity_name.trim())) {
       return showToast(
         'Legal entity name and GSTIN are required before marking tax configuration complete.',
@@ -106,6 +114,7 @@ export function SettingsPage() {
         registered_state_code: storeForm.registered_state_code.trim() || null,
         invoice_prefix: storeForm.invoice_prefix.trim().toUpperCase() || null,
         tax_configured: storeForm.tax_configured,
+        demo_tax_mode: storeForm.demo_tax_mode,
         shipping_configured: storeForm.shipping_configured,
         cod_enabled: storeForm.cod_enabled,
         razorpay_enabled: storeForm.razorpay_enabled,
@@ -226,23 +235,61 @@ export function SettingsPage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-5 pt-2">
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
-              <input type="checkbox" checked={storeForm.tax_configured} onChange={(e) => setStoreForm((f) => ({ ...f, tax_configured: e.target.checked }))} />
-              Tax configuration verified
-            </label>
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
-              <input type="checkbox" checked={storeForm.shipping_configured} onChange={(e) => setStoreForm((f) => ({ ...f, shipping_configured: e.target.checked }))} />
-              Shipping rules verified
-            </label>
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
-              <input type="checkbox" checked={storeForm.cod_enabled} onChange={(e) => setStoreForm((f) => ({ ...f, cod_enabled: e.target.checked }))} />
-              COD enabled
-            </label>
-            <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
-              <input type="checkbox" checked={storeForm.razorpay_enabled} onChange={(e) => setStoreForm((f) => ({ ...f, razorpay_enabled: e.target.checked }))} />
-              Razorpay online payments enabled (Test Mode)
-            </label>
+          <div className="space-y-3 pt-2">
+            <div className="flex flex-wrap gap-5">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+                <input
+                  type="checkbox"
+                  checked={storeForm.tax_configured}
+                  onChange={(e) =>
+                    setStoreForm((f) => ({
+                      ...f,
+                      tax_configured: e.target.checked,
+                      ...(e.target.checked ? { demo_tax_mode: false } : {}),
+                    }))
+                  }
+                />
+                Tax configuration verified
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-amber-900">
+                <input
+                  type="checkbox"
+                  checked={storeForm.demo_tax_mode}
+                  onChange={(e) =>
+                    setStoreForm((f) => ({
+                      ...f,
+                      demo_tax_mode: e.target.checked,
+                      ...(e.target.checked ? { tax_configured: false } : {}),
+                    }))
+                  }
+                />
+                College Demo Tax Mode (0% tax — not a GST invoice)
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+                <input type="checkbox" checked={storeForm.shipping_configured} onChange={(e) => setStoreForm((f) => ({ ...f, shipping_configured: e.target.checked }))} />
+                Shipping rules verified
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+                <input type="checkbox" checked={storeForm.cod_enabled} onChange={(e) => setStoreForm((f) => ({ ...f, cod_enabled: e.target.checked }))} />
+                COD enabled
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-ink">
+                <input type="checkbox" checked={storeForm.razorpay_enabled} onChange={(e) => setStoreForm((f) => ({ ...f, razorpay_enabled: e.target.checked }))} />
+                Razorpay online payments enabled (Test Mode)
+              </label>
+            </div>
+            {storeForm.demo_tax_mode && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+                <p className="font-bold uppercase tracking-wide">
+                  COLLEGE DEMO — NOT A GST TAX INVOICE
+                </p>
+                <p className="mt-1">
+                  Enables checkout with 0% tax without GSTIN or accountant verification for college
+                  project testing. Real commercial sales must disable demo mode and complete GST
+                  setup. Never alters Razorpay Test Mode or COD settings.
+                </p>
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end border-t border-surface-border pt-4">

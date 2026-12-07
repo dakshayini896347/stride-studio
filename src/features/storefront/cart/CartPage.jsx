@@ -308,9 +308,13 @@ export function CartPage() {
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-ink-muted">GST / Tax</dt>
+                <dt className="text-ink-muted">{config.demo_tax_mode ? 'Tax (College Demo 0%)' : 'GST / Tax'}</dt>
                 <dd className="text-ink">
-                  {config.tax_configured ? 'Verified at checkout' : 'Pending configuration'}
+                  {config.demo_tax_mode
+                    ? '₹0.00 (College Demo — Not a GST Tax Invoice)'
+                    : config.tax_configured
+                    ? 'Verified at checkout'
+                    : 'Pending configuration'}
                 </dd>
               </div>
             </dl>
