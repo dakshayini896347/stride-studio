@@ -186,18 +186,12 @@ export function App() {
                     <Route element={<StorefrontLayout />}>
                       <Route path="/" element={<HomePage />} />
                       <Route path="/shop" element={<CatalogPage />} />
-                      <Route path="/men" element={<CatalogPage key="men" fixedAudience="men" />} />
-                      <Route
-                        path="/women"
-                        element={<CatalogPage key="women" fixedAudience="women" />}
-                      />
-                      <Route
-                        path="/kids"
-                        element={<CatalogPage key="kids" fixedAudience="kids" />}
-                      />
+                      <Route path="/men" element={<CatalogPage fixedAudience="men" />} />
+                      <Route path="/women" element={<CatalogPage fixedAudience="women" />} />
+                      <Route path="/kids" element={<CatalogPage fixedAudience="kids" />} />
                       <Route path="/brands" element={<BrandsDirectoryPage />} />
-                      <Route path="/brands/:slug" element={<CatalogPage key="brand" />} />
-                      <Route path="/collections/:slug" element={<CatalogPage key="collection" />} />
+                      <Route path="/brands/:slug" element={<CatalogPage />} />
+                      <Route path="/collections/:slug" element={<CatalogPage />} />
                       <Route path="/product/:slug" element={<ProductDetailPage />} />
                       <Route path="/cart" element={<CartPage />} />
                       <Route path="/wishlist" element={<WishlistPage />} />

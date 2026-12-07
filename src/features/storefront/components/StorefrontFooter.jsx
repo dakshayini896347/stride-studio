@@ -44,24 +44,33 @@ export function StorefrontFooter() {
   }
 
   return (
-    <footer className="bg-ink text-white mt-16 border-t border-ink-secondary">
+    <footer className="relative overflow-hidden bg-[#070709] text-white mt-16 border-t border-white/10">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-orange/60 to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 right-1/4 h-64 w-64 rounded-full bg-brand-orange/10 blur-3xl"
+      />
+
       {/* Newsletter panel */}
-      <div className="border-b border-ink-secondary">
-        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+      <div className="relative z-10 border-b border-white/10">
+        <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-12 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-brand-orange">
+            <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-orange">
               Stay in the loop
             </p>
-            <h2 className="mt-1 font-display text-2xl font-bold uppercase tracking-wide text-white sm:text-3xl">
-              New Drops & Seasonal Offers
+            <h2 className="mt-1.5 font-display text-3xl font-bold uppercase tracking-wide text-white sm:text-4xl">
+              New Drops &amp; Seasonal Offers
             </h2>
-            <p className="mt-1 text-xs text-white/70">
+            <p className="mt-1.5 text-xs text-white/70 max-w-md">
               Subscribe for new multi-brand arrivals across Men, Women, and Kids footwear.
             </p>
           </div>
 
           <form onSubmit={handleSubscribe} className="w-full max-w-md space-y-2">
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col gap-2.5 sm:flex-row">
               <label htmlFor="newsletter-email" className="sr-only">
                 Email address for newsletter
               </label>
@@ -72,12 +81,12 @@ export function StorefrontFooter() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
-                className="flex-1 rounded-lg border border-ink-secondary bg-ink-secondary px-4 py-2.5 text-sm text-white placeholder:text-white/50 focus:border-brand-orange focus:outline-none"
+                className="flex-1 rounded-lg border border-white/15 bg-white/[0.06] px-4 py-3 text-sm text-white placeholder:text-white/45 transition-colors focus:border-brand-orange focus:bg-white/[0.09] focus:outline-none"
               />
               <button
                 type="submit"
                 disabled={submitting}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-orange px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-ink hover:bg-brand-orange-hover disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-orange px-6 py-3 text-xs font-bold uppercase tracking-wider text-ink shadow-[0_10px_25px_-8px_rgba(254,102,1,0.6)] hover:bg-brand-orange-hover disabled:opacity-50 transition-all duration-200"
               >
                 <Mail className="h-4 w-4" aria-hidden="true" />
                 <span>{submitting ? 'Joining...' : 'Subscribe'}</span>
@@ -89,7 +98,7 @@ export function StorefrontFooter() {
       </div>
 
       {/* Structured footer columns */}
-      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-12 sm:grid-cols-2 lg:grid-cols-4 sm:px-6">
+      <div className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-14 sm:grid-cols-2 lg:grid-cols-4 sm:px-6">
         <div>
           <img src="/logo.webp" alt="STRIDE STUDIO" className="h-14 w-auto object-contain mb-3" />
           <p className="text-xs leading-relaxed text-white/70">

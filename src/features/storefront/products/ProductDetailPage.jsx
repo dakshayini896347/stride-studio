@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Check,
@@ -14,7 +14,7 @@ import { supabase } from '../../../lib/supabase/client';
 import { getCatalogMediaUrl } from '../../../lib/supabase/storage';
 import { normalizeSupabaseError } from '../../../lib/supabase/errors';
 import { Modal } from '../../../components/Modal';
-import { EmptyState, ErrorState, LoadingState } from '../../../components/States';
+import { EmptyState, ErrorState } from '../../../components/States';
 import { ProductCard } from '../components/ProductCard';
 import { SizeGuideModal } from '../components/SizeGuideModal';
 import { useCart } from '../cart/CartContext';
@@ -23,6 +23,8 @@ import { useStoreConfig } from '../components/StoreConfigContext';
 import { getEffectiveVariantPrices } from '../utils/pricing';
 import { formatINR } from '../../../utils/formatters';
 import { ProductReviewsSection } from '../reviews/ProductReviewsSection';
+import { fetchVariantAvailability } from '../catalog/catalogApi';
+import { AUDIENCE_META, buildCategoryBrowseUrl } from '../catalog/footwearTaxonomy';
 
 export function ProductDetailPage() {
   const { slug } = useParams();
@@ -43,21 +45,29 @@ export function ProductDetailPage() {
   const [selectedColor, setSelectedColor] = useState('');
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const requestIdRef = useRef(0);
+  const userSelectedVariantRef = useRef(false);
 
   const loadProduct = useCallback(async () => {
     if (!supabase || !slug) return;
+    const reqId = ++requestIdRef.current;
+    userSelectedVariantRef.current = false;
     setLoading(true);
     setError('');
+    setRelated([]);
+    setAvailability({});
+
     try {
       const { data, error: qErr } = await supabase
         .from('products')
         .select(
-          '*, brands(id, name, slug), product_images(id, storage_path, alt_text, color, sort_order, is_primary), product_variants(id, sku, size, color, color_hex, mrp_override, selling_price_override, is_active), product_categories(category_id, categories(id, name, slug, kind)), product_collections(collection_id, collections(id, name, slug))'
+          '*, brands(id, name, slug), product_images(id, storage_path, alt_text, color, sort_order, is_primary), product_variants(id, sku, size, color, color_hex, mrp_override, selling_price_override, is_active), product_categories(category_id, categories(id, name, slug, kind, parent_id)), product_collections(collection_id, collections(id, name, slug))'
         )
         .eq('slug', slug)
         .eq('status', 'active')
         .maybeSingle();
 
+      if (reqId !== requestIdRef.current) return;
       if (qErr) throw qErr;
       if (!data) {
         setProduct(null);
@@ -67,45 +77,44 @@ export function ProductDetailPage() {
 
       setProduct(data);
       const activeVars = (data.product_variants || []).filter((v) => v.is_active);
-
       const firstColor = activeVars[0]?.color || '';
       setSelectedColor(firstColor);
       setSelectedVariantId(activeVars.find((v) => v.color === firstColor)?.id || activeVars[0]?.id || '');
       setActiveImageIdx(0);
       setQuantity(1);
+      setLoading(false);
 
-      if (activeVars.length > 0) {
-        const { data: availData } = await supabase.rpc('get_public_variant_availability', {
-          p_variant_ids: activeVars.map((v) => v.id),
-        });
-        const map = {};
-        (availData || []).forEach((r) => {
-          map[r.variant_id] = r;
-        });
-        setAvailability(map);
+      // Parallelize non-blocking stock check + related footwear so the product renders immediately
+      const availPromise =
+        activeVars.length > 0
+          ? fetchVariantAvailability(activeVars.map((v) => v.id))
+          : Promise.resolve({});
 
-        // Select first in-stock variant automatically if available
-        const firstInStock = activeVars.find((v) => map[v.id]?.in_stock);
+      const relatedPromise = supabase
+        .from('products')
+        .select(
+          'id, name, slug, mrp, selling_price, is_featured, is_trending, brands(id, name, slug), product_images(storage_path, alt_text, is_primary, sort_order), product_variants(id, size, color, is_active)'
+        )
+        .eq('status', 'active')
+        .neq('id', data.id)
+        .limit(4)
+        .then((res) => res.data || []);
+
+      const [availMap, relData] = await Promise.all([availPromise, relatedPromise]);
+      if (reqId !== requestIdRef.current) return;
+
+      setAvailability(availMap || {});
+      if (!userSelectedVariantRef.current && availMap) {
+        const firstInStock = activeVars.find((v) => availMap[v.id]?.in_stock);
         if (firstInStock) {
           setSelectedColor(firstInStock.color);
           setSelectedVariantId(firstInStock.id);
         }
       }
-
-      if (data.brand_id) {
-        const { data: relData } = await supabase
-          .from('products')
-          .select(
-            'id, name, slug, mrp, selling_price, is_featured, is_trending, brands(id, name, slug), product_images(storage_path, alt_text, is_primary, sort_order), product_variants(id, size, color, is_active)'
-          )
-          .eq('status', 'active')
-          .neq('id', data.id)
-          .limit(4);
-        setRelated(relData || []);
-      }
+      setRelated(relData || []);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       setError(normalizeSupabaseError(err, 'Unable to load product details.'));
-    } finally {
       setLoading(false);
     }
   }, [slug]);
@@ -146,8 +155,32 @@ export function ProductDetailPage() {
 
   if (loading) {
     return (
-      <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
-        <LoadingState message="Loading product details..." />
+      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 animate-pulse" aria-busy="true" aria-label="Loading product details">
+        <div className="mb-6 h-4 w-56 rounded bg-surface-subtle" />
+        <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
+          <div className="lg:col-span-7 space-y-3">
+            <div className="aspect-square rounded-xl border border-surface-border bg-surface-subtle" />
+            <div className="grid grid-cols-5 gap-2.5">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="aspect-square rounded-lg bg-surface-subtle" />
+              ))}
+            </div>
+          </div>
+          <div className="lg:col-span-5 space-y-5">
+            <div className="h-3.5 w-24 rounded bg-surface-subtle" />
+            <div className="h-8 w-3/4 rounded bg-surface-subtle" />
+            <div className="h-7 w-32 rounded bg-surface-subtle" />
+            <div className="space-y-2 pt-2">
+              <div className="h-4 w-28 rounded bg-surface-subtle" />
+              <div className="grid grid-cols-5 gap-2">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="h-10 rounded-lg bg-surface-subtle" />
+                ))}
+              </div>
+            </div>
+            <div className="h-12 w-full rounded-lg bg-surface-subtle" />
+          </div>
+        </div>
       </div>
     );
   }
@@ -205,13 +238,41 @@ export function ProductDetailPage() {
     });
   }
 
+  const productCats = (product.product_categories || [])
+    .map((pc) => pc.categories)
+    .filter(Boolean);
+  const audienceCat = productCats.find(
+    (c) => c.kind === 'audience' && AUDIENCE_META[c.slug]
+  );
+  const typeCat = productCats.find((c) => c.kind === 'footwear_type');
+
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       {/* Breadcrumbs */}
       <nav aria-label="Breadcrumb" className="mb-6 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
         <Link to="/" className="hover:text-ink">Home</Link>
         <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-        <Link to="/shop" className="hover:text-ink">Shop</Link>
+        {audienceCat ? (
+          <Link to={buildCategoryBrowseUrl({ audience: audienceCat.slug })} className="hover:text-ink">
+            {AUDIENCE_META[audienceCat.slug]?.label || audienceCat.name}
+          </Link>
+        ) : (
+          <Link to="/shop" className="hover:text-ink">Shop</Link>
+        )}
+        {typeCat && (
+          <>
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            <Link
+              to={buildCategoryBrowseUrl({
+                audience: audienceCat?.slug,
+                type: typeCat.slug,
+              })}
+              className="hover:text-ink"
+            >
+              {typeCat.name}
+            </Link>
+          </>
+        )}
         {product.brands && (
           <>
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -233,6 +294,7 @@ export function ProductDetailPage() {
                 <img
                   src={mainImageUrl}
                   alt={mainImage?.alt_text || product.name}
+                  decoding="async"
                   className="h-full w-full object-contain p-6"
                 />
                 <button
@@ -270,6 +332,8 @@ export function ProductDetailPage() {
                     <img
                       src={thumbUrl}
                       alt={img.alt_text || `${product.name} view ${idx + 1}`}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-contain"
                     />
                   </button>
@@ -332,6 +396,7 @@ export function ProductDetailPage() {
                       key={c}
                       type="button"
                       onClick={() => {
+                        userSelectedVariantRef.current = true;
                         setSelectedColor(c);
                         const matching = activeVariants.filter((v) => v.color === c);
                         const next =
@@ -387,6 +452,7 @@ export function ProductDetailPage() {
                     type="button"
                     disabled={!vInStock}
                     onClick={() => {
+                      userSelectedVariantRef.current = true;
                       setSelectedVariantId(v.id);
                       setQuantity(1);
                     }}
